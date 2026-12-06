@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import struct
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -417,6 +418,59 @@ class PowerTests(unittest.TestCase):
         with self.assertRaises(RecoveryRequired):
             Transport.wait_complete(t, 123, 0.04)
         self.assertTrue(t.poisoned)
+
+    def _ack_transport(self, idle_after):
+        """a real Transport.acknowledge over memory whose master goes idle after idle_after reads"""
+        from framenpu_cdsp import transport as T
+
+        class Master:
+            profile = PROFILE
+            poisoned = False
+            owned = True
+
+            def __init__(self):
+                self.reads, self.waits, self.words = (
+                    0,
+                    0,
+                    {PROFILE.control: 3, PROFILE.control + 8: 4},
+                )
+
+            def put(self, off, value):
+                self.words[off] = value
+
+            def get(self, off):
+                if off == PROFILE.control:
+                    self.reads += 1
+                    if self.words[PROFILE.control + 4] == 0 and self.reads > idle_after:
+                        self.words.update({PROFILE.control: 1, PROFILE.control + 8: 1})
+                return self.words.get(off, 0)
+
+            def wait(self, fn, timeout):
+                self.waits += 1
+                return T.Transport.wait(self, fn, timeout)
+
+        return T, Master()
+
+    def test_acknowledge_sees_a_prompt_master_without_sleeping(self):
+        T, m = self._ack_transport(idle_after=20)
+        T.Transport.acknowledge(m, 0.04)
+        self.assertEqual(
+            (m.owned, m.poisoned, m.waits, m.words[PROFILE.control + 4]), (False, False, 0, 0)
+        )
+
+    def test_acknowledge_poisons_when_the_master_never_goes_idle(self):
+        T, m = self._ack_transport(idle_after=10**9)
+        t0 = time.monotonic()
+        with self.assertRaises(RecoveryRequired):
+            T.Transport.acknowledge(m, 0.01)
+        self.assertEqual((m.owned, m.poisoned, m.waits), (True, True, 1))
+        self.assertGreaterEqual(time.monotonic() - t0, 0.01)
+
+    def test_acknowledge_of_a_master_slower_than_the_spin_succeeds_by_sleep_polling(self):
+        T, m = self._ack_transport(idle_after=3)
+        with patch.object(T, "ACK_SPIN_S", 0.0):
+            T.Transport.acknowledge(m, 1.0)
+        self.assertEqual((m.owned, m.poisoned, m.waits), (False, False, 1))
 
 
 if __name__ == "__main__":

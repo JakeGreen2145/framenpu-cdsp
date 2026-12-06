@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## framenpu-cdsp 0.1.3
 
 - The plugin states the device plugin ABI it implements (1) itself. It copied framenpu's
   `PLUGIN_ABI`, so a framenpu of another ABI would have loaded it.
+- `Transport.acknowledge` checks for the master's return to idle without sleeping for up to
+  150 µs before it sleep-polls. The master goes idle about 55 µs after the command word is cleared
+  (p99 about 105 µs, on a Frame), so the first 0.1 ms sleep made every acknowledgement cost about
+  0.18 ms. On a Frame (2026-12-06, paced replay of keypoint, detector and frame requests, 6000
+  requests): acknowledgement 0.18 -> 0.06 ms and round trip about 0.12 ms shorter, outputs identical.
 
 ## framenpu-cdsp 0.1.2
 

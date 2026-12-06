@@ -12,6 +12,9 @@ from .errors import DeviceBusy, UnsupportedFirmware, RecoveryRequired
 from .profile import PROFILE
 
 
+ACK_SPIN_S = 150e-6  # acknowledge(): checks without sleeping for this long before sleep-polling
+
+
 class Transport:
     def __init__(self, profile=PROFILE):
         self.profile = profile
@@ -162,12 +165,20 @@ class Transport:
 
     def acknowledge(self, timeout):
         self.put(self.profile.control + 4, 0)
-        if not self.wait(
-            lambda: self.get(self.profile.control) == 1 and self.get(self.profile.control + 8) == 1,
-            timeout,
-        ):
-            self.poisoned = True
-            raise RecoveryRequired("CDSP did not acknowledge completion")
+
+        def idle():
+            return self.get(self.profile.control) == 1 and self.get(self.profile.control + 8) == 1
+
+        # The master returns to idle ~55 us after the command is cleared (p99 ~105 us, measured on
+        # the Frame 2026-12-06), so the sleep-poll's first 0.1 ms sleep made every acknowledgement
+        # cost ~0.18 ms. Check without sleeping for up to ACK_SPIN_S first.
+        end = time.monotonic() + min(ACK_SPIN_S, timeout)
+        while not idle():
+            if time.monotonic() >= end:
+                if not self.wait(idle, timeout):
+                    self.poisoned = True
+                    raise RecoveryRequired("CDSP did not acknowledge completion")
+                break
         self.owned = False
 
     def status(self):
