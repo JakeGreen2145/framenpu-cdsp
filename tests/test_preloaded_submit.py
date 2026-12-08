@@ -77,9 +77,7 @@ class PreloadedSubmitTests(unittest.TestCase):
             _preloaded_code=True,
         )
         self.assertEqual(transport.memory.code_writes, 0)
-        self.assertEqual(
-            transport.memory[PROFILE.code : PROFILE.code + PROFILE.code_size], before
-        )
+        self.assertEqual(transport.memory[PROFILE.code : PROFILE.code + PROFILE.code_size], before)
         self.assertEqual(transport.events, ["claim", "power_on", "publish", "power_off", "ack"])
 
     def test_changed_loader_before_publication_is_refused_without_repair(self):
@@ -91,9 +89,7 @@ class PreloadedSubmitTests(unittest.TestCase):
             device._submit(job, use_direct=True, _preloaded_code=True)
         self.assertTrue(transport.poisoned)
         self.assertEqual(transport.events, ["claim"])
-        self.assertEqual(
-            transport.memory[PROFILE.code : PROFILE.code + PROFILE.code_size], before
-        )
+        self.assertEqual(transport.memory[PROFILE.code : PROFILE.code + PROFILE.code_size], before)
 
     def test_changed_loader_before_acknowledgment_retains_resources(self):
         transport = DirectTransport(change_on_wait=True)

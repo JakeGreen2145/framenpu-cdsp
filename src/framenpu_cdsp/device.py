@@ -297,7 +297,10 @@ class Device:
                 )
                 output = bytes(t.memory[p.arena + output_offset : p.arena + used])
                 result = JobResult(output, (time.monotonic() - started) * 1000, statuses)
-                if _preloaded_code and bytes(t.memory[p.code : p.code + p.code_size]) != expected_code:
+                if (
+                    _preloaded_code
+                    and bytes(t.memory[p.code : p.code + p.code_size]) != expected_code
+                ):
                     raise RecoveryRequired("preloaded code changed before acknowledgment")
                 if _completion_validator is not None:
                     try:
