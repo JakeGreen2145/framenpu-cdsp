@@ -61,6 +61,26 @@ class ContainerSchemaTests(unittest.TestCase):
                     with self.assertRaises(InvalidModel):
                         Model.load(path)
 
+    def test_encrypted_model_member_is_an_invalid_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "encrypted.fnpu"
+            Model(1, [Dense([[1]])]).save(path)
+            raw = bytearray(path.read_bytes())
+            with zipfile.ZipFile(path) as archive:
+                local = archive.getinfo("model.json").header_offset
+            self.assertEqual(raw[local : local + 4], b"PK\x03\x04")
+            struct.pack_into("<H", raw, local + 6, struct.unpack_from("<H", raw, local + 6)[0] | 1)
+
+            # Mark the matching central-directory entry too. Both readers and
+            # streaming extractors should see an encrypted member, never a raw
+            # RuntimeError from zipfile.
+            central = raw.rfind(b"PK\x01\x02", 0, raw.rfind(b"model.json"))
+            self.assertGreaterEqual(central, 0)
+            struct.pack_into("<H", raw, central + 8, struct.unpack_from("<H", raw, central + 8)[0] | 1)
+            path.write_bytes(raw)
+            with self.assertRaises(InvalidModel):
+                Model.load(path)
+
     def test_model_serialization_has_canonical_timestamps_and_bytes(self):
         model = Model(1, [Dense([[1]], [0.5])], name="canonical")
         with tempfile.TemporaryDirectory() as directory:
