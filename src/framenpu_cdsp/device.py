@@ -127,7 +127,9 @@ class Device:
             raise RuntimeError("packaged DSP kernel checksum mismatch; rebuild kernels")
         return Job(code, "framenpu-runtime", hmx, manifest.get("supports_direct", False))
 
-    def submit(self, job, input_data=b"", *, output_size=0, opcode=0, params=(), completion_validator=None):
+    def submit(
+        self, job, input_data=b"", *, output_size=0, opcode=0, params=(), completion_validator=None
+    ):
         """Run one trusted FJOB/C kernel using ABI-relative arena offsets.
 
         completion_validator, when supplied, is called once with the JobResult

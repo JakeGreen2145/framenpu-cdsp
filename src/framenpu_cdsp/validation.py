@@ -55,4 +55,6 @@ def validate_cached_completion(result, job, *, fault=False, reject=False, output
         elif row[2] != (1 if reject else 0) or any(row[3:6]):
             raise ValueError("native status differs")
     except Exception as exc:
-        raise RecoveryRequired("cached-entry completion integrity invalid; retain resources") from exc
+        raise RecoveryRequired(
+            "cached-entry completion integrity invalid; retain resources"
+        ) from exc
