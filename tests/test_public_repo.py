@@ -76,7 +76,9 @@ class ContainerSchemaTests(unittest.TestCase):
             # RuntimeError from zipfile.
             central = raw.rfind(b"PK\x01\x02", 0, raw.rfind(b"model.json"))
             self.assertGreaterEqual(central, 0)
-            struct.pack_into("<H", raw, central + 8, struct.unpack_from("<H", raw, central + 8)[0] | 1)
+            struct.pack_into(
+                "<H", raw, central + 8, struct.unpack_from("<H", raw, central + 8)[0] | 1
+            )
             path.write_bytes(raw)
             with self.assertRaises(InvalidModel):
                 Model.load(path)
