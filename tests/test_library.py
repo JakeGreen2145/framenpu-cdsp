@@ -202,7 +202,47 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(result, [[2, 3], [4, 5]])
 
 
+class CpuReferenceDevice:
+    """Independent scalar host oracle for Model.run orchestration, not DSP arithmetic."""
+
+    def matmul(self, rows, weights, *, bias=None, activation="none"):
+        bias = [0.0] * len(weights[0]) if bias is None else bias
+        result = []
+        for row in rows:
+            out = [
+                sum(row[j] * weights[j][k] for j in range(len(row))) + bias[k]
+                for k in range(len(weights[0]))
+            ]
+            if activation == "relu":
+                out = [max(0.0, value) for value in out]
+            result.append(out)
+        return result
+
+    def elementwise(self, rows, *, activation="relu", minimum=0.0, maximum=6.0):
+        if activation == "relu":
+            return [[max(0.0, value) for value in row] for row in rows]
+        return [[min(maximum, max(minimum, value)) for value in row] for row in rows]
+
+
 class ModelTests(unittest.TestCase):
+    def test_round_tripped_model_matches_cpu_reference(self):
+        model = Model(
+            2,
+            [
+                Dense([[1, -1], [-1, 1]], [0.5, -0.5], activation="relu"),
+                ReLU(),
+                Clip(0, 2),
+                Dense([[1], [1]], [0.25]),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "oracle.fnpu"
+            model.save(path)
+            loaded = Model.load(path)
+        inputs = [[0, 0], [0, 1], [1, 0], [3, 0]]
+        self.assertEqual(loaded.run(CpuReferenceDevice(), inputs), [[0.75], [0.75], [1.75], [2.25]])
+        self.assertEqual(loaded.run(CpuReferenceDevice(), [1, 0]), [1.75])
+
     def test_model_round_trip_and_plan(self):
         model = Model(
             2, [Dense([[1, -1], [-1, 1]], activation="relu"), ReLU(), Clip(0, 2), Dense([[1], [1]])]

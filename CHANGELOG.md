@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `Model.load` normalizes encrypted or unsupported ZIP-member extraction errors to `InvalidModel`.
+  A new offline oracle checks a save/load `Model.run` round trip through Dense, ReLU and Clip.
+
 ## framenpu-cdsp 0.1.3
 
 - The plugin states the device plugin ABI it implements (1) itself. It copied framenpu's

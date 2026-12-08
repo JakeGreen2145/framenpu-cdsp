@@ -270,5 +270,13 @@ class Model:
                 return cls(manifest["input_features"], parsed, name=manifest.get("name", "model"))
         except InvalidModel:
             raise
-        except (OSError, ValueError, KeyError, TypeError, struct.error, zipfile.BadZipFile) as exc:
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            KeyError,
+            TypeError,
+            struct.error,
+            zipfile.BadZipFile,
+        ) as exc:
             raise InvalidModel("invalid FrameNPU model: %s" % exc) from exc
