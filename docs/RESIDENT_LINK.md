@@ -74,10 +74,13 @@ image before and after every request while the seal is set, and binds the image
 and loader into the session identity.
 
 `MercuryLease` additionally owns the loader's padded 4 KiB slot from `open()`
-to `close()`. Ordinary submissions still back up and restore that pinned loader
-on every request. Close retires the image, restores the original window/image/
-loader spans, removes direct dispatch, and only then retires `CONTROL`; a failed
-removal or readback leaves the persistent refusal marker in place.
+to `close()`. Its admin/frame/stream submissions verify the full slot before
+publication and before acknowledgment, then reuse it without another upload or
+code-slot backup. Header, status, arena, power and completion handling remain
+per request. Ordinary jobs and direct install/remove helpers still upload and
+restore their code normally. Close retires the image, restores the original
+window/image/loader spans, removes direct dispatch, and only then retires
+`CONTROL`; a failed removal or readback leaves the persistent refusal marker.
 
 ## Batch requests
 

@@ -34,7 +34,7 @@ def features():
     )
 
 
-def make_session():
+def make_session(device_factory=_Device):
     lease = _Lease()
     result = D.MercuryLease(
         Job(b"\x5a" * 16, requires_hmx=True, supports_direct=True),
@@ -42,7 +42,7 @@ def make_session():
         features(),
         [],
         False,
-        device_factory=_Device,
+        device_factory=device_factory,
         device_options=dict,
         lease_factory=lambda: lease,
     )
@@ -110,6 +110,21 @@ class MercurySessionTests(unittest.TestCase):
         self.assertTrue(dev.closed and lease.closed and session.closed)
         session.close()
         self.assertEqual(calls, ["failed"])
+
+    def test_session_admin_uses_the_preloaded_loader_contract(self):
+        class RecordingDevice(_Device):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.preloaded = []
+
+            def _submit(self, job, data, **kwargs):
+                self.preloaded.append(kwargs.get("_preloaded_code"))
+                return super()._submit(job, data, **kwargs)
+
+        session, _ = make_session(RecordingDevice)
+        session.open()
+        session.close()
+        self.assertEqual(session.device.preloaded, [True, True])
 
     def test_changed_loader_is_refused_before_another_submission(self):
         session, _ = make_session()

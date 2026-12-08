@@ -9,8 +9,11 @@
   The cached-entry validator is public as `framenpu_cdsp.validation.validate_cached_completion`;
   `framenpu_cdsp.resident.arena_lease` documents the supported cooperating-arena lease.
 - MercuryLease owns and verifies the padded loader for its whole sealed session and restores
-  the original 4 KiB slot on close. Retire/direct-removal now completes before CONTROL is retired;
-  failed removal or final readback preserves the refusal marker. Public open/run calls are serialized.
+  the original 4 KiB slot on close. Its admin/frame/stream submissions now reuse that verified
+  loader instead of copying it every request. Header, status, arena, power and completion handling
+  are unchanged; corruption before publication or acknowledgment retains resources as
+  `RecoveryRequired`. Retire/direct-removal completes before CONTROL is retired, and failed
+  removal or final readback preserves the refusal marker. Public open/run calls are serialized.
 
 ## framenpu-cdsp 0.1.3
 

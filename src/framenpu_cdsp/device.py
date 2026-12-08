@@ -164,6 +164,7 @@ class Device:
         _held_power=None,
         _expect_s=0.0,
         _while_waiting=None,
+        _preloaded_code=False,
     ):
         if not isinstance(job, Job):
             raise TypeError("job must be a Job")
@@ -175,6 +176,8 @@ class Device:
             raise TypeError("private phase timing output must be a dict")
         if use_direct and not job.supports_direct:
             raise ValueError("job lacks the direct master entry; rebuild it with the current SDK")
+        if _preloaded_code and not use_direct:
+            raise ValueError("preloaded code requires direct dispatch")
         input_data = bytes(input_data)
         if type(output_size) is not int or output_size < 0:
             raise ValueError("output_size must be a nonnegative integer")
@@ -218,7 +221,12 @@ class Device:
             try:
                 if use_direct:
                     self._direct.verify(t)
-                spans = [(p.code, p.code_size), (p.header, 256), (p.status, 192), (p.arena, used)]
+                if _preloaded_code:
+                    expected_code = job.code.ljust(p.code_size, b"\0")
+                    if bytes(t.memory[p.code : p.code + p.code_size]) != expected_code:
+                        raise RecoveryRequired("preloaded code changed before publication")
+                spans = [] if _preloaded_code else [(p.code, p.code_size)]
+                spans += [(p.header, 256), (p.status, 192), (p.arena, used)]
                 if job.requires_hmx:
                     spans.append((p.backup, 8192))
                 backup = [(off, bytes(t.memory[off : off + length])) for off, length in spans]
@@ -242,7 +250,8 @@ class Device:
                     *params,
                     *([0] * (6 - len(params))),
                 ]
-                t.memory[p.code : p.code + p.code_size] = job.code.ljust(p.code_size, b"\0")
+                if not _preloaded_code:
+                    t.memory[p.code : p.code + p.code_size] = job.code.ljust(p.code_size, b"\0")
                 t.memory[p.header : p.header + 256] = bytes(256)
                 struct.pack_into("<16I", t.memory, p.header, *words)
                 t.memory[p.status : p.status + 192] = bytes(192)
@@ -288,6 +297,8 @@ class Device:
                 )
                 output = bytes(t.memory[p.arena + output_offset : p.arena + used])
                 result = JobResult(output, (time.monotonic() - started) * 1000, statuses)
+                if _preloaded_code and bytes(t.memory[p.code : p.code + p.code_size]) != expected_code:
+                    raise RecoveryRequired("preloaded code changed before acknowledgment")
                 if _completion_validator is not None:
                     try:
                         _completion_validator(result)

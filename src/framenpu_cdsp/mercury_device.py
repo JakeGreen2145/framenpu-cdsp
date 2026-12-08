@@ -451,6 +451,7 @@ class MercuryLease:
             _prepare=lambda t: self._reservation(before),
             _completion_validator=_completion_guard(validate),
             _held_power=self.power,
+            _preloaded_code=True,
         )
 
     @_serialized
@@ -555,6 +556,7 @@ class MercuryLease:
             _prepare=lambda t: self._reservation(True),
             _completion_validator=_completion_guard(validate),
             _held_power=self.power,
+            _preloaded_code=True,
             _expect_s=0.8e-3 * sum(q.sl.crop_ms * q.count for q in ps),
             _phase_times=phases,
             _while_waiting=during,
@@ -665,6 +667,7 @@ class MercuryLease:
             _prepare=lambda t: self._reservation(True),
             _completion_validator=_completion_guard(validate),
             _held_power=self.power,
+            _preloaded_code=True,
             _expect_s=0.8e-3 * (p0.sl.crop_ms * p0.count + sl1.crop_ms * count1),
             _phase_times=phases,
             _while_waiting=during,
