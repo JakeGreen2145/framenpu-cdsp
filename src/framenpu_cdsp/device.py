@@ -127,8 +127,16 @@ class Device:
             raise RuntimeError("packaged DSP kernel checksum mismatch; rebuild kernels")
         return Job(code, "framenpu-runtime", hmx, manifest.get("supports_direct", False))
 
-    def submit(self, job, input_data=b"", *, output_size=0, opcode=0, params=()):
-        """Run one trusted FJOB/C kernel using ABI-relative arena offsets."""
+    def submit(self, job, input_data=b"", *, output_size=0, opcode=0, params=(), completion_validator=None):
+        """Run one trusted FJOB/C kernel using ABI-relative arena offsets.
+
+        completion_validator, when supplied, is called once with the JobResult
+        after completion and before callback cleanup, resource restoration and
+        acknowledgment. It must be bounded and must not submit or close the
+        device reentrantly. Any failure retains resources as RecoveryRequired.
+        """
+        if completion_validator is not None and not callable(completion_validator):
+            raise TypeError("completion_validator must be callable")
         return self._submit(
             job,
             input_data,
@@ -136,6 +144,7 @@ class Device:
             opcode=opcode,
             params=params,
             use_direct=self.dispatch == "direct",
+            _completion_validator=completion_validator,
         )
 
     def _submit(
@@ -278,7 +287,14 @@ class Device:
                 output = bytes(t.memory[p.arena + output_offset : p.arena + used])
                 result = JobResult(output, (time.monotonic() - started) * 1000, statuses)
                 if _completion_validator is not None:
-                    _completion_validator(result)
+                    try:
+                        _completion_validator(result)
+                    except RecoveryRequired:
+                        raise
+                    except BaseException as exc:
+                        raise RecoveryRequired(
+                            "completion validation failed; payload and clocks were retained"
+                        ) from exc
                 mark("read_validate_ms")
                 t.put(p.callback, 0)
                 if self._axi is not None:

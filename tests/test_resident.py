@@ -16,10 +16,12 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from framenpu_cdsp.cli import main
+from framenpu_cdsp.errors import DeviceBusy
 from framenpu_cdsp.resident import (
     ARENA_BYTES,
     ARENA_END,
     ARENA_START,
+    arena_lease,
     load_resident_plan,
     plan_resident,
 )
@@ -408,6 +410,58 @@ class ResidentCLITests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
                 else:
                     self.assertFalse(json.loads(result.stdout)["execution_supported"])
+
+
+class ArenaLeaseTests(unittest.TestCase):
+    def test_second_owner_is_refused_until_the_first_socket_closes(self):
+        leases = []
+
+        class FakeSocket:
+            def __init__(self, *_args):
+                self.closed = False
+
+            def bind(self, name):
+                if any(not lease.closed for lease in leases):
+                    raise OSError("address in use")
+                self.name = name
+                leases.append(self)
+
+            def close(self):
+                self.closed = True
+
+        with (
+            patch("framenpu_cdsp.resident.socket.socket", side_effect=FakeSocket),
+            patch("framenpu_cdsp.resident.socket.AF_UNIX", 1, create=True),
+            patch("framenpu_cdsp.resident.socket.SOCK_STREAM", 1, create=True),
+        ):
+            first = arena_lease()
+            with self.assertRaises(DeviceBusy):
+                arena_lease()
+            first.close()
+            second = arena_lease()
+            second.close()
+        self.assertEqual({lease.name for lease in leases}, {"\0framenpu-resident-cdsp-abi9"})
+
+    def test_bind_failure_closes_the_new_socket(self):
+        class FakeSocket:
+            def __init__(self):
+                self.closed = False
+
+            def bind(self, _name):
+                raise OSError("busy")
+
+            def close(self):
+                self.closed = True
+
+        fake = FakeSocket()
+        with (
+            patch("framenpu_cdsp.resident.socket.socket", return_value=fake),
+            patch("framenpu_cdsp.resident.socket.AF_UNIX", 1, create=True),
+            patch("framenpu_cdsp.resident.socket.SOCK_STREAM", 1, create=True),
+        ):
+            with self.assertRaises(DeviceBusy):
+                arena_lease()
+        self.assertTrue(fake.closed)
 
 
 if __name__ == "__main__":

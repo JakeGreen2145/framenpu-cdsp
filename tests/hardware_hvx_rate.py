@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from framenpu_cdsp import Job, JobFailed
-from hardware_ieee_probe import completion
+from framenpu_cdsp.validation import validate_cached_completion as completion
 from hardware_hmx import PowerSnapshot, audited_device
 from hardware_resident import settled_health
 from hardware_landmark import digest, service

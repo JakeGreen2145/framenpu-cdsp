@@ -73,6 +73,7 @@ def main(argv=None):
             "data/runtime.bin",
             "data/runtime.json",
             "resident.py",
+            "validation.py",
             "research/convolution.py",
             "data/mercury/teacher_link.bin",
             "data/mercury/link.json",
@@ -128,6 +129,9 @@ def main(argv=None):
                 "import framenpu_cdsp.research.convolution, framenpu_cdsp.research.resident_landmark; "
                 "from framenpu import devices; assert devices.available() == ['cdsp']; "
                 "from framenpu_cdsp.provenance import verify_kernel; verify_kernel(); import sys; "
+                "from framenpu_cdsp.validation import validate_cached_completion; "
+                "from framenpu_cdsp.resident import arena_lease; "
+                "assert callable(validate_cached_completion) and callable(arena_lease); "
                 "assert not any(n in sys.modules for n in ('mercury_layout', "
                 "'teacher_resident_layout', 'teacher_tail_layout', 'hmx_block_layout'))",
             ],

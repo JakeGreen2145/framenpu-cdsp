@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from framenpu_cdsp import Device, Job, JobFailed
 from framenpu_cdsp.research.resident_gemm import _lease, RECORD
 from framenpu_cdsp.research.resident_landmark import CONTROL, ARENA_START, ARENA_END
-from hardware_ieee_probe import completion
+from framenpu_cdsp.validation import validate_cached_completion as completion
 from hardware_hmx import PowerSnapshot, audited_device
 from hardware_resident import settled_health
 from hardware_landmark import digest, service

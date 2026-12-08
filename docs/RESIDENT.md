@@ -51,7 +51,12 @@ A host crash loses the ownership proof; reconnect requires established idle or
 reset state and cache reconciliation before storage can be reused. The lease
 coordinates participating clients; it cannot isolate trusted native clients.
 Acquire locks in arena-lease, direct-dispatch-lease, firmware-gate order and
-release in reverse order. A healthy idle session retains the arena lease;
+release in reverse order. Applications acquire the supported lease with
+`framenpu_cdsp.resident.arena_lease()` and close the returned socket in a
+`finally` block. The lease excludes cooperating processes only; its loss never
+proves persistent DDR is reusable. The caller remains responsible for RECORD,
+saved spans, sealed images and exact restoration. A healthy idle session
+retains the arena lease;
 the firmware gate is reacquired for each bounded request. RecoveryRequired must
 leave a persistent ownership/poison record for a future cooperating process;
 process-local lock disappearance must not erase that record.

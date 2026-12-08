@@ -356,7 +356,13 @@ def load_resident_plan(path):
 
 
 def arena_lease():
-    """The process-wide resident arena lease (an abstract Unix socket name)."""
+    """Acquire the supported resident-arena lease for cooperating processes.
+
+    Close the returned socket in a finally block. This excludes cooperating
+    owners only: a vanished socket never proves persistent DDR is reusable.
+    Callers still own RECORD, saved spans, sealed images and exact restoration.
+    Acquire it before direct-dispatch/device ownership and release it last.
+    """
     lease = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         lease.bind("\0framenpu-resident-cdsp-abi9")

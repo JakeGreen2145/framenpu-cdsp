@@ -175,6 +175,69 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(t.get(PROFILE.control + 8), 1)
         self.assertEqual(t.get(PROFILE.callback), 0)
 
+    def test_completion_validator_runs_before_restoration_and_acknowledgment(self):
+        t = FakeTransport()
+        seen = []
+
+        def validate(result):
+            seen.append(result)
+            self.assertTrue(t.owned)
+            self.assertIn("power_on", t.events)
+            self.assertNotIn("power_off", t.events)
+            self.assertNotIn("ack", t.events)
+
+        npu = Device(_transport=t, _power_factory=lambda: FakePower(t.events))
+        result = npu.submit(
+            Job(b"\x12" * 4, requires_hmx=True),
+            b"payload",
+            output_size=4,
+            completion_validator=validate,
+        )
+        self.assertEqual(seen, [result])
+        self.assertEqual(t.events, ["claim", "power_on", "publish", "power_off", "ack"])
+        npu.close()
+
+    def test_completion_validator_rejects_noncallable_before_device_access(self):
+        t = FakeTransport()
+        with self.assertRaises(TypeError):
+            Device(_transport=t).submit(Job(b"\0" * 4), completion_validator=object())
+        self.assertEqual(t.events, [])
+
+    def test_completion_validator_failure_retains_payload_and_power(self):
+        for error in (ValueError("invalid completion"), KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__):
+                t = FakeTransport()
+
+                def validate(_result):
+                    raise error
+
+                npu = Device(_transport=t, _power_factory=lambda: FakePower(t.events))
+                with self.assertRaises(RecoveryRequired):
+                    npu.submit(
+                        Job(b"\x12" * 4, requires_hmx=True),
+                        b"payload",
+                        completion_validator=validate,
+                    )
+                self.assertTrue(t.poisoned)
+                self.assertEqual(t.memory[PROFILE.code : PROFILE.code + 4], b"\x12" * 4)
+                self.assertNotIn("power_off", t.events)
+                self.assertNotIn("ack", t.events)
+                self.assertIn("abandon", t.events)
+
+    def test_validated_native_error_cleans_up_and_allows_reuse(self):
+        t = FakeTransport(error=3)
+        seen = []
+        npu = Device(_transport=t)
+        with self.assertRaises(JobFailed):
+            npu.submit(Job(b"\0" * 4), completion_validator=seen.append)
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(t.poisoned)
+        self.assertEqual(t.status(), {"control": [1, 0, 1], "callback": 0})
+        t.error = 0
+        npu.submit(Job(b"\0" * 4), completion_validator=seen.append)
+        self.assertEqual(len(seen), 2)
+        npu.close()
+
     def test_output_bounds_rejected_before_claim(self):
         t = FakeTransport()
         with self.assertRaises(ValueError):

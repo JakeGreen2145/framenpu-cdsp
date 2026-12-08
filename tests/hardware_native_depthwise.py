@@ -22,7 +22,7 @@ from framenpu_cdsp.research.convolution import load_landmark_graph
 from framenpu_cdsp.research.landmark import specifications, weights_and_bias
 from framenpu_cdsp.research.resident_gemm import _lease, RECORD
 from framenpu_cdsp.research.resident_landmark import ARENA_START, ARENA_END, CONTROL
-from hardware_ieee_probe import completion
+from framenpu_cdsp.validation import validate_cached_completion as completion
 from hardware_hmx import PowerSnapshot, audited_device
 from hardware_resident import settled_health
 from hardware_landmark import service, digest
