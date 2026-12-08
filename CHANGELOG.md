@@ -4,6 +4,10 @@
 
 - `Model.load` normalizes encrypted or unsupported ZIP-member extraction errors to `InvalidModel`.
   A new offline oracle checks a save/load `Model.run` round trip through Dense, ReLU and Clip.
+- `Device.submit` accepts a bounded `completion_validator` callback before cleanup and
+  acknowledgment. Callback failures now retain payload and clocks as `RecoveryRequired`.
+  The cached-entry validator is public as `framenpu_cdsp.validation.validate_cached_completion`;
+  `framenpu_cdsp.resident.arena_lease` documents the supported cooperating-arena lease.
 
 ## framenpu-cdsp 0.1.3
 

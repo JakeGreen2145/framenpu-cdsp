@@ -111,13 +111,12 @@ def session(probe, depth, trap, dispatch, power, expected_power, initial_health,
                 captured.append(validate_completion(result, probe, depth, mode))
 
             try:
-                device._submit(
+                device.submit(
                     probe,
                     output_size=128,
                     opcode=10,
                     params=(depth, mode),
-                    use_direct=dispatch == "direct",
-                    _completion_validator=validate,
+                    completion_validator=validate,
                 )
             except JobFailed:
                 if not mode or len(captured) != 1:

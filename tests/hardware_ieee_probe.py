@@ -17,9 +17,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from framenpu_cdsp import Device, Job, JobFailed, RecoveryRequired
-from framenpu_cdsp.research.resident_gemm import SSR, RECORD, _lease
+from framenpu_cdsp import Device, Job, JobFailed
+from framenpu_cdsp.resident import RECORD, arena_lease as _lease
 from framenpu_cdsp.research.resident_landmark import CONTROL, ARENA_START, ARENA_END
+from framenpu_cdsp.validation import validate_cached_completion as completion
 from hardware_hmx import PowerSnapshot, audited_device
 from hardware_resident import settled_health
 from hardware_landmark import digest, service
@@ -78,43 +79,6 @@ def errors(actual, reference):
     }
 
 
-def completion(result, job, *, fault=False, reject=False, output_bytes=512):
-    """Check resource/completion integrity independently of numerical accuracy."""
-    try:
-        if len(result.workers) != 3 or len(result.output) != output_bytes:
-            raise ValueError("incomplete result")
-        for i, row in enumerate(result.workers):
-            if (
-                len(row) != 16
-                or not row[0]
-                or row[0] != result.workers[0][0]
-                or row[1] != i
-                or row[7] != SSR[i]
-                or tuple(row[14:16]) != ((1, 1) if i == 0 else (0, 0))
-            ):
-                raise ValueError("worker identity/SSR/cache cleanup differs")
-            if i and (row[2] or any(row[3:6])):
-                raise ValueError("unexpected idle-worker fault")
-        row = result.workers[0]
-        if (
-            row[8] != 0x87000000
-            or result.kernel_reference_ticks is None
-            or not 0 < result.kernel_reference_ticks < 768000
-        ):
-            raise ValueError("EVB/timing differs")
-        if row[2] == 2:
-            if not 0x87A92000 <= row[4] < 0x87A92000 + len(job.code):
-                raise ValueError("native fault PC outside probe")
-            if fault and (
-                row[3] & 255 != 37 or struct.unpack_from("<I", result.output)[0] != 0xDECAFBAD
-            ):
-                raise ValueError("guarded trap/sentinel differs")
-        elif row[2] != (1 if reject else 0) or any(row[3:6]):
-            raise ValueError("native status differs")
-    except Exception as exc:
-        raise RecoveryRequired("IEEE probe completion integrity invalid; retain resources") from exc
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--run-on-device", action="store_true")
@@ -167,14 +131,13 @@ def main():
                             captured.append(result)
 
                         try:
-                            device._submit(
+                            device.submit(
                                 job,
                                 data,
                                 opcode=98,
                                 params=(1, kind, n, 0, 0, int(fault)),
                                 output_size=512,
-                                use_direct=True,
-                                _completion_validator=validate,
+                                completion_validator=validate,
                             )
                         except JobFailed:
                             if not captured:

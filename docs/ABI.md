@@ -56,6 +56,17 @@ This is not hard-real-time scheduling: a delayed host can still lose the stock l
 
 On normal completion, the host clears the callback, powers HMX down, checks register/program restoration, restores all uploaded spans and acknowledges the stock command. Worker errors are raised after cleanup. Preflight validation failures write no device memory.
 
+`Device.submit(..., completion_validator=callback)` calls the callback once
+with the `JobResult` after completion and before callback cleanup, restoration
+or acknowledgment. The callback is serialized by the device lock and must be
+bounded and non-reentrant; the 40 ms DSP wait timeout does not bound Python
+callback execution, while the stock acknowledgment window continues. Any
+callback exception or interruption becomes `RecoveryRequired` and retains
+payload and clocks. A validated native rejection is still raised as `JobFailed`
+after normal cleanup. `framenpu_cdsp.validation.validate_cached_completion`
+implements the cached-entry marker, SSR, EVB, timing and fault-PC checks; it is
+not valid for linked images or uncached jobs.
+
 RecoveryRequired marks the session unusable and preserves potentially active payload/power. The stock gate can expire independently. Closing Python descriptors does not cancel DSP work. Do not overwrite a live payload or power off a possibly active engine. Deliberate power/config recovery and DSP reset must establish idle state before reuse; there is no automatic restart.
 
 Direct mode joins workers before the master publishes stock completion. Its
