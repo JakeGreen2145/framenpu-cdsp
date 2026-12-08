@@ -727,7 +727,9 @@ class MercuryLease:
                             direct.remove(self.device)
                             self.device._direct = None
                         self._owner()
-                        control, original = next((off, data) for off, data in self.saved if off == CONTROL)
+                        control, original = next(
+                            (off, data) for off, data in self.saved if off == CONTROL
+                        )
                         mem[control : control + len(original)] = original
                         if bytes(mem[control : control + len(original)]) != original:
                             raise RecoveryRequired("Mercury control restoration differs")
@@ -739,7 +741,9 @@ class MercuryLease:
                     self.device._transport.poisoned = True
                     # A later cooperating process must still see the refusal even
                     # when direct removal or the final readback failed.
-                    self.device._transport.memory[CONTROL : CONTROL + len(self.marker)] = self.marker
+                    self.device._transport.memory[CONTROL : CONTROL + len(self.marker)] = (
+                        self.marker
+                    )
                 raise
             finally:
                 try:
