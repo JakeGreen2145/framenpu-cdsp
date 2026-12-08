@@ -11,6 +11,7 @@ Requests are duck-typed: ``count``, ``sl`` (the model: ``plan``, ``slot``, ``tag
 """
 
 from dataclasses import dataclass
+from functools import wraps
 import hashlib
 import json
 from pathlib import Path
@@ -324,6 +325,17 @@ def open_image(folder):
     return loader, image, image_features(image, record)
 
 
+def _serialized(method):
+    """Serialize public lease calls, including open/run and idle/close, on its RLock."""
+
+    @wraps(method)
+    def invoke(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+
+    return invoke
+
+
 class MercuryLease:
     """Exclusive use of the shared window and image reservation for a Mercury session.
 
@@ -359,7 +371,13 @@ class MercuryLease:
         self._device_options = device_options  # per device session: extra Device keywords
         self.device = self.arena = self.power = None
         self.closed = self.owned = self.sealed = False
-        self.marker = RECORD + secrets.token_bytes(16) + bytes.fromhex(self.image_sha256)
+        self.loader_code = loader.code.ljust(PROFILE.code_size, b"\0")
+        self.marker = (
+            RECORD
+            + secrets.token_bytes(16)
+            + bytes.fromhex(self.image_sha256)
+            + hashlib.sha256(self.loader.code).digest()
+        )
         self.saved = []
         self.lock = threading.RLock()
 
@@ -381,12 +399,18 @@ class MercuryLease:
         ):
             raise RecoveryRequired("Mercury arena ownership changed")
 
+    def _loader(self):
+        mem = self.device._transport.memory
+        if bytes(mem[PROFILE.code : PROFILE.code + PROFILE.code_size]) != self.loader_code:
+            raise RecoveryRequired("Mercury loader changed while the session owned it")
+
     def _reservation(self, sealed):
         mem = self.device._transport.memory
         expect = bytearray(self.image.ljust(self.code_bytes, b"\0"))
         struct.pack_into("<I", expect, self.seal_at - CODE, SEAL if sealed else 0)
         if bytes(mem[CODE : CODE + self.code_bytes]) != expect:
             raise RecoveryRequired("Mercury image or seal changed")
+        self._loader()
         self._owner()
 
     def _gate(self, action):
@@ -429,6 +453,7 @@ class MercuryLease:
             _held_power=self.power,
         )
 
+    @_serialized
     def open(self):
         if self.closed:
             raise RuntimeError("Mercury session is closed")
@@ -447,11 +472,15 @@ class MercuryLease:
                     for at, size in (
                         (C.WIN_LO, self.win_hi - C.WIN_LO),
                         (CODE, self.code_bytes),
+                        (PROFILE.code, PROFILE.code_size),
                         (CONTROL, 128),
                     )
                 ]
                 self.owned = True
                 mem[CONTROL : CONTROL + len(self.marker)] = self.marker
+                mem[PROFILE.code : PROFILE.code + PROFILE.code_size] = self.loader_code
+                if bytes(mem[PROFILE.code : PROFILE.code + PROFILE.code_size]) != self.loader_code:
+                    raise RecoveryRequired("Mercury loader upload differs")
                 image = self.image.ljust(self.code_bytes, b"\0")
                 mem[CODE : CODE + self.code_bytes] = image
                 for sl in self.models:
@@ -467,6 +496,7 @@ class MercuryLease:
             self.close()
             raise
 
+    @_serialized
     def run_frame(self, ps, during=None):
         """Stage, run and read back prepared requests as one DSP job: one request, or on a
         --multi image up to MULTI_SEGMENTS of distinct models (segment k = ps[k])."""
@@ -535,6 +565,7 @@ class MercuryLease:
         for q in ps:
             q.sl.crop_ms = q.timing["body_ms"] / q.count
 
+    @_serialized
     def run_streamed(self, p0, sl1, feeds1, prepare, finish):
         """A --stream frame of two segments: p0 (prepared) is staged before the job; while the DSP
         runs it, the waiting thread prepares and stages segment 1 (sl1, feeds1), releases it (word
@@ -544,15 +575,15 @@ class MercuryLease:
         job like any other). A failure of the early read or finish is left to the normal path."""
         if sl1.slot == p0.sl.slot:
             raise ValueError("a frame's requests are of distinct models")
+        box = {"p1": None, "early": None, "read0": False, "error": None}
+        p0.restart()
+        self.open()
         t = self.device._transport
         nonce = 0
         while not nonce:
             nonce = struct.unpack("<I", secrets.token_bytes(4))[0]
         ready_at = PROFILE.arena + 128 + 48  # segment 1's request word 12
         done_at = PROFILE.arena + 256 + 13 * 4  # segment 0's meta word 13 (output at 256)
-        box = {"p1": None, "early": None, "read0": False, "error": None}
-        p0.restart()
-        self.open()
         if self.power is None:
             self.power = self.device._hold_power()
         p0.mark("open_power_ms")
@@ -682,16 +713,33 @@ class MercuryLease:
 
                     def restore(mem):
                         self._reservation(False)
+                        # Restore the original window, image reservation and loader
+                        # before direct dispatch is removed. CONTROL is retired last,
+                        # after that removal has succeeded.
                         for off, data in self.saved:
+                            if off == CONTROL:
+                                continue
                             mem[off : off + len(data)] = data
                             if bytes(mem[off : off + len(data)]) != data:
                                 raise RecoveryRequired("Mercury arena restoration differs")
+                        direct = getattr(self.device, "_direct", None)
+                        if direct is not None and direct.installed:
+                            direct.remove(self.device)
+                            self.device._direct = None
+                        self._owner()
+                        control, original = next((off, data) for off, data in self.saved if off == CONTROL)
+                        mem[control : control + len(original)] = original
+                        if bytes(mem[control : control + len(original)]) != original:
+                            raise RecoveryRequired("Mercury control restoration differs")
                         self.owned = False
 
                     self._gate(restore)
             except BaseException:
                 if self.device is not None and self.owned:
                     self.device._transport.poisoned = True
+                    # A later cooperating process must still see the refusal even
+                    # when direct removal or the final readback failed.
+                    self.device._transport.memory[CONTROL : CONTROL + len(self.marker)] = self.marker
                 raise
             finally:
                 try:

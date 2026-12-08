@@ -73,6 +73,12 @@ cleanup per request is not paid. The host compares all 12 KiB with the sealed
 image before and after every request while the seal is set, and binds the image
 and loader into the session identity.
 
+`MercuryLease` additionally owns the loader's padded 4 KiB slot from `open()`
+to `close()`. Ordinary submissions still back up and restore that pinned loader
+on every request. Close retires the image, restores the original window/image/
+loader spans, removes direct dispatch, and only then retires `CONTROL`; a failed
+removal or readback leaves the persistent refusal marker in place.
+
 ## Batch requests
 
 A batch descriptor carries the starting layer and progress (checked natively
